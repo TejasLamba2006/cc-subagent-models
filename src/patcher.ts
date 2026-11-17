@@ -72,7 +72,7 @@ function buildRuntimeHelperBody(reqExpr: string): string {
         : "\\nTip: Append [<size>] (e.g. model[1m], model[256k], model[500k]) to any subagent model ID to set its context window.";
       const finalDesc = (cfg.customPrompt || fallbackDesc || "Optional model to use for this subagent. Pass ANY valid gateway model ID (e.g., provider/model-name or provider/model-name[1m]), or 'sonnet', 'opus', 'haiku'. If omitted, inherits from parent.") + modelListStr;
       if (cfg.mode === "enum" && cfg.models && cfg.models.length > 0) {
-        const ids = Array.from(new Set(["sonnet", "opus", "haiku", ...cfg.models.map(m => typeof m === "string" ? m : m.id)]));
+        const ids = Array.from(new Set(["sonnet", "opus", "haiku", "fable", ...cfg.models.map(m => typeof m === "string" ? m : m.id)]));
         return _makeEnum(ids).optional().describe(finalDesc);
       }
       return _makeString().optional().describe(finalDesc);
@@ -232,9 +232,9 @@ export function transformCliJsContent(source: string): TransformStats {
     },
   );
 
-  // Target 1B: Standalone Zod v4 functions (Claude Code 2.1.280+):
+  // Target 1B: Standalone Zod v4 functions (Claude Code 2.1.280+ inline array, or 2.1.325+ identifier enum B(aSa)):
   const standaloneZodAgentSchemaRegex =
-    /(subagent_type:\s*([A-Za-z0-9_$]+)\(\)\.optional\(\)\.describe\([^)]+\)\s*,\s*model:\s*)([A-Za-z0-9_$]+)\(\[\s*"sonnet"\s*,\s*"opus"\s*,\s*"haiku"(?:\s*,\s*"fable")?(?:\s*,\s*"inherit")?\s*\]\)/g;
+    /(subagent_type:\s*([A-Za-z0-9_$]+)\(\)\.optional\(\)\.describe\([^)]+\)\s*,\s*model:\s*)([A-Za-z0-9_$]+)\((?:\[\s*"sonnet"\s*,\s*"opus"\s*,\s*"haiku"(?:\s*,\s*"fable")?(?:\s*,\s*"inherit")?\s*\]|[A-Za-z0-9_$]+)\)/g;
 
   code = code.replace(
     standaloneZodAgentSchemaRegex,
@@ -323,11 +323,14 @@ export function transformCliJsContent(source: string): TransformStats {
     return `.replace(/\\[\\d+(?:\\.\\d+)?\\s*(?:k|m)\\]/gi,"")`;
   });
 
-  // Pattern 3B: Patch context window resolver (`U4u` / `_v`) where `if(<KE>(<e>))return 1e6;` is checked.
-  // Before checking `KE(e)`, call `globalThis.__ccResolveContextWindow?.(e)` so:
-  //   1) Explicit `model[256k]` / `model[500k]` / `model[1m]` returns 256,000 / 500,000 / 1,000,000
-  //   2) Per-model `contextWindow` in `~/.claude/subagent-models.json` is honored
-  //   3) Non-Claude gateway models default to 1,000,000 instead of 200,000 (preventing autocompact thrashing when fixed prefix is ~154k)
+  const stripCharClass12mRegex = /\.replace\(\/\\\[\[12\]m\\\]\$\/\s*,\s*""\)/g;
+  code = code.replace(stripCharClass12mRegex, () => {
+    contextWindowMatches++;
+    return `.replace(/\\[\\d+(?:\\.\\d+)?\\s*(?:k|m)\\]$/i,"")`;
+  });
+
+  // Pattern 3B: Patch context window resolver (`U4u` / `_v` in <=2.1.310, or `B1` in 2.1.325+)
+  // so explicit `model[256k]` / `model[500k]` / `model[1m]` and `~/.claude/subagent-models.json` `contextWindow` are honored.
   const contextWindowFnRegex =
     /(function\s+[A-Za-z0-9_$]+\(\s*([A-Za-z0-9_$]+)\s*,\s*[A-Za-z0-9_$]+\s*\)\s*\{)(if\s*\(\s*[A-Za-z0-9_$]+\(\2\)\s*\)\s*return\s+1e6\s*;)/g;
   code = code.replace(
@@ -338,15 +341,33 @@ export function transformCliJsContent(source: string): TransformStats {
     },
   );
 
-  // Pattern 3C: When a model has an explicit `[<size>]` suffix (e.g. `oc/exo-free[256k]`),
-  // make `KV` / `$w` honor that explicit window directly even if `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is set higher in settings.json,
-  // and if `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is set (e.g. 698000) while the user explicitly requested `[1m]`, `Math.min(o, c)` works naturally.
+  const b1ContextWindowRegex =
+    /(function\s+[A-Za-z0-9_$]+\(\s*([A-Za-z0-9_$]+)\s*,\s*[A-Za-z0-9_$]+\s*,\s*[A-Za-z0-9_$]+\s*\)\s*\{let\s+([A-Za-z0-9_$]+)=[A-Za-z0-9_$]+\(\);if\(\3!==void 0\)return \3;)(if\([A-Za-z0-9_$]+\(\2,)/g;
+  code = code.replace(
+    b1ContextWindowRegex,
+    (_match, fnPrefix: string, modelVar: string, _ocVar: string, ifRest: string) => {
+      contextWindowMatches++;
+      return `${fnPrefix}let __ccCw=globalThis.__ccResolveContextWindow?.(${modelVar});if(typeof __ccCw==="number"&&__ccCw>0)return __ccCw;${ifRest}`;
+    },
+  );
+
+  // Pattern 3C: Honor explicit `[<size>]` suffix in autocompact resolver (`KV`/`$w` in <=2.1.310, or `Kb(modelObj, settings)` in 2.1.325+).
   const autoCompactEnvRegex =
     /(if\s*\(\s*process\.env\.CLAUDE_CODE_AUTO_COMPACT_WINDOW\s*\)\s*\{)/g;
   code = code.replace(autoCompactEnvRegex, (match) => {
     contextWindowMatches++;
     return `if(typeof e==="string"&&/\\[\\d+(?:\\.\\d+)?\\s*(?:k|m)\\]/i.test(e)){let __ccExp=globalThis.__ccResolveContextWindow?.(e);if(typeof __ccExp==="number"&&__ccExp>0&&!process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW)return{window:__ccExp,configured:__ccExp,source:"settings"};}${match}`;
   });
+
+  const kbAutoCompactRegex =
+    /(function\s+[A-Za-z0-9_$]+\(\s*([A-Za-z0-9_$]+)\s*,\s*([A-Za-z0-9_$]+)\s*\)\s*\{let\s+([A-Za-z0-9_$]+)=[A-Za-z0-9_$]+\(\2\);)(if\([A-Za-z0-9_$]+\(\3\)\)\{[\s\S]{1,260}?\(([A-Za-z0-9_$]+)\.CLAUDE_CODE_AUTO_COMPACT_WINDOW\))/g;
+  code = code.replace(
+    kbAutoCompactRegex,
+    (_match, fnOpen: string, argVar: string, _cfgVar: string, rVar: string, restBlock: string, envObj: string) => {
+      contextWindowMatches++;
+      return `${fnOpen}let __ccMod=typeof ${argVar}==="string"?${argVar}:${argVar}&&typeof ${argVar}.model==="string"?${argVar}.model:null;if(__ccMod){let __ccW=globalThis.__ccResolveContextWindow?.(__ccMod);if(typeof __ccW==="number"&&__ccW>0){${rVar}=__ccW;if(/\\[\\d+(?:\\.\\d+)?\\s*(?:k|m)\\]/i.test(__ccMod)&&!${envObj}.CLAUDE_CODE_AUTO_COMPACT_WINDOW)return{window:__ccW,configured:__ccW,source:"settings"};}}${restBlock}`;
+    },
+  );
 
   if (
     schemaMatches > 0 ||

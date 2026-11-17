@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -36,6 +37,17 @@ interface TweakccNativeBridge {
   ) => void;
 }
 
+async function tryLoadFromDistDir(distDir: string): Promise<TweakccNativeBridge | null> {
+  if (!fs.existsSync(distDir)) return null;
+  const match = fs
+    .readdirSync(distDir)
+    .find((f) => f.startsWith("nativeInstallation") && f.endsWith(".mjs"));
+  if (!match) return null;
+  const modUrl = pathToFileURL(path.join(distDir, match)).href;
+  const mod = (await import(modUrl)) as TweakccNativeBridge;
+  return typeof mod.extractClaudeJsModulesFromNativeInstallation === "function" ? mod : null;
+}
+
 async function loadNativeBridge(): Promise<TweakccNativeBridge> {
   try {
     const mod = (await import("tweakcc/dist/nativeInstallation.mjs" as string)) as TweakccNativeBridge;
@@ -43,7 +55,22 @@ async function loadNativeBridge(): Promise<TweakccNativeBridge> {
       return mod;
     }
   } catch {
-    // Search npx cache for tweakcc's nativeInstallation-*.mjs
+    // Search global npm root and npx cache for tweakcc's nativeInstallation-*.mjs
+  }
+
+  try {
+    const npmCmd = process.platform === "win32" ? "npm.cmd" : "npm";
+    const globalRoot = execFileSync(npmCmd, ["root", "-g"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 5000,
+    }).trim();
+    if (globalRoot) {
+      const globalMod = await tryLoadFromDistDir(path.join(globalRoot, "tweakcc", "dist"));
+      if (globalMod) return globalMod;
+    }
+  } catch {
+    // Ignore npm root lookup errors
   }
 
   const searchDirs: string[] = [];
@@ -56,18 +83,8 @@ async function loadNativeBridge(): Promise<TweakccNativeBridge> {
   for (const npxRoot of searchDirs) {
     if (!fs.existsSync(npxRoot)) continue;
     for (const hashDir of fs.readdirSync(npxRoot)) {
-      const distDir = path.join(npxRoot, hashDir, "node_modules", "tweakcc", "dist");
-      if (!fs.existsSync(distDir)) continue;
-      const match = fs
-        .readdirSync(distDir)
-        .find((f) => f.startsWith("nativeInstallation") && f.endsWith(".mjs"));
-      if (match) {
-        const modUrl = pathToFileURL(path.join(distDir, match)).href;
-        const mod = (await import(modUrl)) as TweakccNativeBridge;
-        if (typeof mod.extractClaudeJsModulesFromNativeInstallation === "function") {
-          return mod;
-        }
-      }
+      const mod = await tryLoadFromDistDir(path.join(npxRoot, hashDir, "node_modules", "tweakcc", "dist"));
+      if (mod) return mod;
     }
   }
 
@@ -178,7 +195,12 @@ export async function patchNativeBinary(
     };
   }
 
-  if (!fs.existsSync(backupPath)) {
+  const prevMeta: Partial<BackupMetadata> = fs.existsSync(metaPath)
+    ? JSON.parse(fs.readFileSync(metaPath, "utf8"))
+    : {};
+  const staleBackup =
+    Boolean(prevMeta.claudeVersion && options.claudeVersion && prevMeta.claudeVersion !== options.claudeVersion);
+  if (!fs.existsSync(backupPath) || staleBackup) {
     fs.copyFileSync(resolvedPath, backupPath);
   }
   const meta: BackupMetadata = {

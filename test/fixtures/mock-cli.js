@@ -174,3 +174,64 @@ function X$n(e, s) { return false; }
 
 export function vH(e,s,n,r,g){let h=()=>Xf({permissionMode:r??"default",mainLoopModel:s,exceeds200kTokens:!1}),T=Cbt(s),S=(E,O)=>{if(T&&gc(E)==="bedrock"){if(Cbt(O))return E;return rOe(E,T)}return E},v=()=>{let E=Ble();if(E==="inherit")return h();let O=S(Tt(E),E);if(Ur(O))return O;return cv(E)??h()},w=(E,O,F=E)=>{let K=cv(E);Fa(E,K!==null);let L=K!==null?O?en(aT(K)):K:v();if(At(Tt(F)).toLowerCase()!==At(Tt(L)).toLowerCase())g?.(E,L,K!==null?"family_step_down":"parent_inherit");return L};if([e,n]=Bs(e,n),n){if(n==="inherit")return h();if(X$n(n,s))return s;let E=S(en(Tt(n)),n);if(!Ur(E))return w(n,!0,E);return E}if(e!==void 0&&e!=="inherit"){if(X$n(e,s))return s;let E=S(en(Tt(e)),e);if(!Ur(E))return w(e,!0,E);return E}if(e==="inherit")return h();let D=Ble();if(D==="inherit")return h();let z=S(Tt(D),D);if(!Ur(z))return w(D,!1);return z}
 `;
+
+export const MOCK_CLI_V2_1_325 = `// @bun @bytecode
+// Version: 2.1.325
+function makeZodNode(type, extra = {}) {
+  return {
+    type,
+    ...extra,
+    optional() {
+      return makeZodNode(type, { ...extra, isOptional: true, description: this.description });
+    },
+    describe(desc) {
+      return makeZodNode(type, { ...extra, isOptional: this.isOptional, description: desc });
+    },
+  };
+}
+const u = (shape) => ({ type: "object", shape });
+const o = () => makeZodNode("string");
+const I = () => makeZodNode("boolean");
+const B = (values) => makeZodNode("enum", { values });
+const p = (fn) => fn;
+const iSa = "A short (3-5 word) description of the task";
+const sSa = "The task for the agent to perform";
+const aSa = ["sonnet", "opus", "haiku", "fable"];
+const Ii = ["low", "medium", "high", "xhigh", "max"];
+const ba = () => false;
+const Dwe = () => true;
+export const i = {
+  CLAUDE_CODE_COORDINATOR_FORCE_WORKER_INHERIT_MODEL: false,
+  CLAUDE_CODE_SUBAGENT_MODEL: undefined,
+  CLAUDE_CODE_AUTO_COMPACT_WINDOW: undefined,
+  CLAUDE_CODE_MAX_CONTEXT_TOKENS: undefined,
+};
+
+// v2.1.325 Agent tool schema passes identifier B(aSa) instead of inline array
+export var To=p(()=>u({description:o().describe(iSa),prompt:o().describe(sSa),subagent_type:o().optional().describe("The type of specialized agent to use for this task"),model:B(aSa).optional().describe(\`Optional model override for this agent.\`+(ba()?i.CLAUDE_CODE_COORDINATOR_FORCE_WORKER_INHERIT_MODEL?" Unavailable":" Explicit only":"")),effort:B(Ii).optional().describe("Reasoning effort."+(Dwe()?' Ignored for fork.':"")),run_in_background:I().optional().describe("Background.")}));
+
+export function $t(e){return e.replace(/\\[1m\\]$/i,"")}
+export function jn(e){return e.replace(/\\[(1|2)m\\]/gi,"")}
+export function jl(e){let r=e.trim().toLowerCase();r=r.replace(/\\[[12]m\\]$/,"");return r}
+
+function OC(){return i.CLAUDE_CODE_MAX_CONTEXT_TOKENS}
+function eKr(){return false}
+function NCa(){return null}
+function uKt(){return null}
+function n_(){return Infinity}
+function TC(){return 1e6}
+export function B1(e,n,r){let s=OC();if(s!==void 0)return s;if(eKr(e,n,r)){return 1e6}let h=NCa(e,r);if(h!==null)return h;let y=TC(e,r);return uKt(e,r)===null?Math.min(y,n_(e)):y}
+
+function kW(e){return e.modelContextWindow}
+function Snn(n){return Boolean(n&&typeof n==="object"&&"ceiling"in n)}
+function nvn(v){return typeof v==="number"&&v>0?v:undefined}
+function tvs(e){return{window:kW(e),configured:null,source:"auto"}}
+export function Kb(e,n){let r=kW(e);if(Snn(n)){let y=Kb(e,n.inner),{ceiling:k}=n;if(y.window<=k)return y;return{window:Math.min(r,k),configured:k,source:"settings"}}let s=nvn(i.CLAUDE_CODE_AUTO_COMPACT_WINDOW);if(s!==void 0)return{window:Math.min(r,s),configured:s,source:"env"};return tvs(e)}
+
+function BC(){return null}
+function mLr(){}
+function Zpe(){return"inherit"}
+function k_parent(){return"claude-opus-5-5"}
+export function resolve325(Ce){let Fe=BC(Ce);mLr(Ce,Fe!==null);return Fe??k_parent()}
+`;
+

@@ -38,7 +38,7 @@ program
   .description(
     "Patch Claude Code's Agent tool to support dynamic gateway subagent models and custom context limits (9Router, LiteLLM, OpenRouter)",
   )
-  .version("1.1.0");
+  .version("1.1.1");
 
 program
   .command("patch")

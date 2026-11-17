@@ -19,7 +19,7 @@ import {
   restoreCliJs,
   verifySyntaxWithNode,
 } from "../src/patcher.js";
-import { MOCK_CLI_V2_1_112, MOCK_CLI_V2_1_289 } from "./fixtures/mock-cli.js";
+import { MOCK_CLI_V2_1_112, MOCK_CLI_V2_1_289, MOCK_CLI_V2_1_325 } from "./fixtures/mock-cli.js";
 
 describe("cc-subagent-models patcher & runtime engine", () => {
   let tmpDir: string;
@@ -105,6 +105,7 @@ describe("cc-subagent-models patcher & runtime engine", () => {
       "sonnet",
       "opus",
       "haiku",
+      "fable",
       "iflow/qwen3-coder-plus",
       "glm/glm-4.5",
     ]);
@@ -167,6 +168,57 @@ describe("cc-subagent-models patcher & runtime engine", () => {
     expect(mod289.U4u("oc/exo-free", [])).toBe(1000000); // non-Claude default 1M
     expect(mod289.kd("oc/exo-free[256k]")).toBe("oc/exo-free");
     expect(mod289.At("oc/exo-free[500k]")).toBe("oc/exo-free");
+  });
+
+  it("patches v2.1.325 bundle (identifier enum B(aSa), B1 context window, Kb object autocompact, jl [12]m strip)", async () => {
+    const cliFile = path.join(tmpDir, "cli-2.1.325.mjs");
+    fs.writeFileSync(cliFile, MOCK_CLI_V2_1_325, "utf8");
+
+    const res = patchCliJs(cliFile);
+    expect(res.alreadyPatched).toBe(false);
+    expect(res.schemaMatches).toBe(1);
+    expect(res.resolverMatches).toBeGreaterThanOrEqual(1);
+    expect(res.contextWindowMatches).toBeGreaterThanOrEqual(5);
+    expect(verifySyntaxWithNode(cliFile).valid).toBe(true);
+
+    writeConfig(
+      {
+        mode: "enum",
+        models: [{ id: "personal/gpt-6-luna", Hint: "Fast worker", contextWindow: 500000 }],
+      },
+      cfgPath,
+    );
+
+    const mod325 = await import(`${pathToFileURL(cliFile).href}?t=${Date.now()}-325`);
+    const schema = mod325.To();
+    expect(schema.shape.model.type).toBe("enum");
+    expect(schema.shape.model.values).toContain("fable");
+    expect(schema.shape.model.values).toContain("personal/gpt-6-luna");
+
+    // Effort enum B(Ii) must remain untouched
+    expect(schema.shape.effort.type).toBe("enum");
+    expect(schema.shape.effort.values).toEqual(["low", "medium", "high", "xhigh", "max"]);
+
+    // Context window resolution via B1 and autocompact via Kb (object arg)
+    expect(mod325.B1("glm/glm-4.5[256k]", [], false)).toBe(256000);
+    expect(mod325.B1("personal/gpt-6-luna", [], false)).toBe(500000);
+    expect(
+      mod325.Kb({ model: "glm/glm-4.5[256k]", modelContextWindow: 1000000 }, undefined),
+    ).toMatchObject({ window: 256000, configured: 256000 });
+
+    // Even when CLAUDE_CODE_AUTO_COMPACT_WINDOW=698000, explicit [256k] clamps to 256000 while [1m] uses 698000
+    mod325.i.CLAUDE_CODE_AUTO_COMPACT_WINDOW = 698000;
+    expect(
+      mod325.Kb({ model: "glm/glm-4.5[256k]", modelContextWindow: 1000000 }, undefined),
+    ).toMatchObject({ window: 256000 });
+    expect(
+      mod325.Kb({ model: "oc/exo-free[1m]", modelContextWindow: 1000000 }, undefined),
+    ).toMatchObject({ window: 698000 });
+
+    // Wire & parser suffix stripping
+    expect(mod325.jn("glm/glm-4.5[256k]")).toBe("glm/glm-4.5");
+    expect(mod325.jl("glm/glm-4.5[256k]")).toBe("glm/glm-4.5");
+    expect(mod325.resolve325("personal/gpt-6-luna[1m]")).toBe("personal/gpt-6-luna[1m]");
   });
 
   it("supports CC_SUBAGENT_MODELS environment variable override", async () => {
