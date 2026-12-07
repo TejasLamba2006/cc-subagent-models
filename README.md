@@ -138,6 +138,8 @@ npm test
 
 Requires Node 18 or newer.
 
+Tested against Claude Code 2.1.112, 2.1.289, 2.1.325, 2.1.333 and 2.1.337 (native binary). After `claude update`, re-run `cc-subagent-models patch` or keep `cc-subagent-models watch` running.
+
 ## License
 
 MIT
